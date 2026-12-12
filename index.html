@@ -3466,7 +3466,9 @@ async function abrirEtiquetas(lista, titulo) {
       <button type="button" class="btn ${puedeDescargar() || hayBluetooth() ? 'btn-sec' : 'btn-marca'} btn-enorme" data-accion="imprimir-directo">Imprimir directo</button>
       ${pendientes.length ? `<button type="button" class="btn btn-sec btn-enorme" data-accion="marcar-impresas">${ICON.check} Ya ${pendientes.length === 1 ? 'la' : 'las'} imprimí</button>` : ''}
     </div>
-    <p class="nota">Use rollos de etiquetas térmicas de ${t.nombre}. Al imprimir, elija ese mismo tamaño de papel y escala al 100 %.</p>`, null, titulo);
+    <p class="nota">Use rollos de etiquetas térmicas de ${t.nombre}. Al imprimir, elija ese mismo tamaño de papel y escala al 100 %.</p>
+    ${hayBluetooth() ? `<p class="nota">¿La etiqueta sale corrida, entre dos etiquetas? Después de cambiar el rollo, calibre la impresora: avanza unas etiquetas en blanco y aprende dónde empieza cada una.</p>
+    <button type="button" class="btn btn-sec" data-accion="calibrar-bt">Calibrar impresora</button>` : ''}`, null, titulo);
   ctx.lista = lista;
   const canvases = [];
   try {
@@ -3596,6 +3598,23 @@ function tsplEtiqueta(p, t) {
   else l.push(`TEXT ${Math.round(A / 2 - cod.length * 6)},${yPie},"2",0,1,1,"${cod}"`);
   l.push('PRINT 1,1', '');
   return l.join('\r\n');
+}
+// Calibrar: la impresora avanza unas etiquetas y mide dónde empieza cada una (sirve al cambiar el rollo)
+async function calibrarBluetooth(boton) {
+  const antes = boton.innerHTML;
+  boton.textContent = 'Conectando con la impresora…';
+  try {
+    await conectarImpresora();
+    const t = tamanoEtiqueta();
+    boton.textContent = 'Calibrando…';
+    await enviarBT(new TextEncoder().encode(`SIZE ${t.w} mm,${t.h} mm\r\nGAP 2 mm,0 mm\r\nGAPDETECT\r\n`));
+    toast(`Listo: la impresora está midiendo las etiquetas (${t.nombre}). Cuando deje de avanzar, ya puede imprimir.`, 'bien');
+  } catch (e) {
+    BT.car = null; console.error(e);
+    if (e && e.name === 'NotFoundError') toast('No se eligió la impresora.');
+    else toast('No se pudo calibrar. Revise que la impresora esté encendida y que la app Diabel esté cerrada, y vuelva a intentar.', 'mal');
+  }
+  boton.innerHTML = antes;
 }
 async function imprimirBluetooth(lista, boton) {
   const antes = boton.innerHTML;
@@ -4105,6 +4124,7 @@ document.addEventListener('click', async e => {
       el.disabled = true; await pdfEtiquetas(ctx.canvases); el.disabled = false; break;
     }
     case 'imprimir-bt': if (hojaCtx && hojaCtx.lista) { el.disabled = true; await imprimirBluetooth(hojaCtx.lista, el); el.disabled = false; } break;
+    case 'calibrar-bt': el.disabled = true; await calibrarBluetooth(el); el.disabled = false; break;
     case 'imprimir-directo': {
       const ctx = hojaCtx;
       if (!ctx || !ctx.canvases) { toast('Espere un momento, se están preparando las etiquetas.'); break; }
