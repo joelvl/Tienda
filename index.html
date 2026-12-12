@@ -3520,12 +3520,25 @@ const BT_NOMBRES = ['Thermal', 'THERMAL', 'thermal', 'HOP-', 'HL2200'];
 const BT_CADA = 2, BT_DESCANSO = 3000;
 const hayBluetooth = () => !!navigator.bluetooth;
 
+// En los teléfonos la conexión a veces se cae apenas se abre («GATT Server is disconnected»): se vuelve a intentar
+const btCaido = e => e && (e.name === 'NetworkError' || /gatt|disconnect|connection/i.test(String(e.message || '')));
 async function conectarImpresora() {
   if (BT.car && BT.disp.gatt.connected) return;
   if (!BT.disp) {
     BT.disp = await navigator.bluetooth.requestDevice({ filters: BT_NOMBRES.map(namePrefix => ({ namePrefix })), optionalServices: BT_SERVICIOS });
     BT.disp.addEventListener('gattserverdisconnected', () => { BT.car = null; });
   }
+  for (let intento = 1; ; intento++) {
+    try { return await abrirCanalImpresora(); }
+    catch (e) {
+      BT.car = null;
+      if (!btCaido(e) || intento >= 3) throw e;
+      try { BT.disp.gatt.disconnect(); } catch (x) { /* ya estaba desconectada */ }
+      await espera(800 * intento);
+    }
+  }
+}
+async function abrirCanalImpresora() {
   const gatt = await BT.disp.gatt.connect();
   for (const sv of await gatt.getPrimaryServices()) {
     if (/^0000180[01a]-/.test(sv.uuid)) continue;
@@ -3591,10 +3604,21 @@ async function imprimirBluetooth(lista, boton) {
     await conectarImpresora();
     const t = tamanoEtiqueta();
     const ascii = s => new TextEncoder().encode(s);
-    await enviarBT(ascii(`SIZE ${t.w} mm,${t.h} mm\r\nGAP 2 mm,0 mm\r\nDIRECTION 1\r\n`));
+    const encabezado = ascii(`SIZE ${t.w} mm,${t.h} mm\r\nGAP 2 mm,0 mm\r\nDIRECTION 1\r\n`);
+    // Si la conexión se cae a medio envío, se reconecta y se vuelve a mandar esa misma etiqueta (una sola vez)
+    const mandar = async bytes => {
+      try { await enviarBT(bytes); }
+      catch (e) {
+        if (!btCaido(e)) throw e;
+        boton.textContent = 'Reconectando con la impresora…';
+        BT.car = null; await espera(800); await conectarImpresora();
+        await enviarBT(encabezado); await enviarBT(bytes);
+      }
+    };
+    await mandar(encabezado);
     for (let i = 0; i < lista.length; i++) {
       boton.textContent = lista.length > 1 ? `Imprimiendo ${i + 1} de ${lista.length}…` : 'Imprimiendo…';
-      await enviarBT(ascii(tsplEtiqueta(lista[i], t)));
+      await mandar(ascii(tsplEtiqueta(lista[i], t)));
       if (i < lista.length - 1) {
         if ((i + 1) % BT_CADA === 0) { boton.textContent = `Dejando descansar la impresora… (${i + 1} de ${lista.length})`; await espera(BT_DESCANSO); }
         else await espera(500);
@@ -3604,6 +3628,7 @@ async function imprimirBluetooth(lista, boton) {
   } catch (e) {
     if (e && e.name === 'NotFoundError') toast('No se eligió la impresora. Si no aparece «Thermal printer» en la lista, revise que esté encendida y cerca.');
     else if (e && e.code === 'bt_sin_canal') toast('Se conectó, pero esa impresora no deja mandarle etiquetas. ¿Eligió la impresora correcta?', 'mal');
+    else if (btCaido(e)) { BT.car = null; BT.disp = null; console.error(e); toast('Se perdió la conexión con la impresora. Apáguela y enciéndala, cierre la app Diabel si la tiene abierta, y vuelva a tocar «Imprimir por Bluetooth».', 'mal'); }
     else { BT.car = null; console.error(e); toast(`No se pudo imprimir. Revise que la impresora esté encendida y que la app Diabel esté cerrada, y vuelva a intentar. (${(e && (e.message || e.code)) || e})`, 'mal'); }
   }
   boton.innerHTML = antes;
