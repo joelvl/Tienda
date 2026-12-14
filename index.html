@@ -3607,7 +3607,8 @@ function tsplEtiqueta(p, t) {
   } else l.push(`TEXT 16,96,"5",0,1,1,"${nf.format(p.precio)}"`);
   if (talla) l.push(`BOX ${A - 96},92,${A - 16},152,3`, p.pedido ? `TEXT ${A - 84},100,"1",0,1,1,"PRENDAS"` : `TEXT ${A - 86},98,"2",0,1,1,"TALLA"`, `TEXT ${Math.round(A - 56 - talla.length * 12)},120,"4",0,1,1,"${talla}"`);
   l.push(`BARCODE ${Math.round(A / 2 - modulos / 2 * modulo)},164,"128",${alto},0,0,${modulo},${modulo},"${cod}"`);
-  if (tel) l.push(`TEXT 16,${yPie},"2",0,1,1,"${cod}"`, `TEXT ${A - 16 - tel.length * 12},${yPie},"2",0,1,1,"${tel}"`);
+  // El teléfono va 3 mm más adentro: abajo a la derecha la impresora corta el último número (8819-375«4»)
+  if (tel) l.push(`TEXT 16,${yPie},"2",0,1,1,"${cod}"`, `TEXT ${Math.max(16 + cod.length * 12 + 16, A - 40 - tel.length * 12)},${yPie},"2",0,1,1,"${tel}"`);
   else l.push(`TEXT ${Math.round(A / 2 - cod.length * 6)},${yPie},"2",0,1,1,"${cod}"`);
   l.push('PRINT 1,1', '');
   return l.join('\r\n');
